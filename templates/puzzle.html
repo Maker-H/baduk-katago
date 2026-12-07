@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% block content %}<p><a href="/">← 출제 조건</a></p><h1>{{ data.topic }} 연습</h1>
+<p>{{ data.rank }}급 수준 / {{ data.depth }}수 앞 / 흑 차례</p><h2>표시된 백돌을 잡는 첫 수를 두세요.</h2>
+{% if note %}<p>{{ note }}</p>{% endif %}
+<form method="post" class="board-wrap"><div class="board" style="--n:{{ data.side }}">
+{% for r in range(data.side-1,-1,-1) %}{% for c in range(data.side) %}{% set p=(r,c) %}
+<button class="vertex r{{ r }} c{{ c }} {% if r==data.side-1 %}top{% endif %} {% if c==data.side-1 %}right{% endif %}" name="move" value="{{ r }},{{ c }}" aria-label="{{ label(p) }}" title="{{ label(p) }}" {% if p in stones %}disabled{% endif %}>
+{% if p in stones %}<span class="stone {{ stones[p] }}">{% if p==target %}△{% endif %}</span>{% elif reveal and p in line %}<b>{{ line.index(p)+1 }}</b>{% endif %}</button>{% endfor %}{% endfor %}</div></form>
+{% if explanation %}<p role="status">{{ explanation }}</p>{% endif %}
+{% if reveal %}<section><h2>포획 수순</h2><p>{% for move in line %}{{ loop.index }}. {{ label(move) if move else '손빼기' }} {% endfor %}</p><p>백이 가장 오래 버티는 응수를 따라간 수순입니다.</p></section>{% endif %}
+{% if engine_note and reveal %}<p>{{ engine_note }}</p>{% endif %}
+<form method="post"><button name="action" value="engine">해답과 KataGo 전판 분석 보기</button></form>
+<form action="/generate" method="post"><input type="hidden" name="rank" value="{{ data.rank }}"><input type="hidden" name="topic" value="{{ data.topic }}"><input type="hidden" name="depth" value="{{ data.depth }}"><button>같은 조건으로 새 문제</button></form>{% endblock %}
