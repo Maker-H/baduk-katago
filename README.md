@@ -25,3 +25,15 @@ python3 -m venv .venv
 - 첫 시도 성적과 문제는 서버의 SQLite에 보관한다. 브라우저 쿠키로 내 기록을 다시 연다. 오답은 하루 뒤, 정답은 사흘 뒤부터 다시 풀 수 있다.
 
 주제 선정에는 [영국바둑협회 교육용 문제](https://www.britgo.org/covers/psmith/index.html)와 [바둑 용어 해설](https://www.britgo.org/general/definitions.html)을 참고했다.
+
+## 사활과 오답 복기
+
+주제에서 사활을 고른 뒤 살리기 또는 잡기를 선택한다. 첫 수에 생사가 결정되는 세 칸 눈 모양을 출제한다. 외벽에는 독립된 두 눈이 있다. 출제기는 내부의 모든 첫 수와 손빼기를 비교하고, 양쪽의 합법적인 국소 응수를 읽어 정답이 하나인 배치만 채택한다. 해설은 실제 포획 또는 두 눈이 생긴 국면까지 이어진다. 오답을 두면 이전 수와 다음 수로 반박을 재생할 수 있다.
+
+Chrome stable이 설치된 환경에서 서버를 띄운 뒤 아래 명령으로 브라우저 검증을 재현한다. 사활 검증은 화면의 돌과 활로를 독립적으로 읽어 마지막 국면의 생사를 확인한다.
+
+```bash
+npm ci
+node checks/life-browser.cjs
+node checks/topics-browser.cjs
+```

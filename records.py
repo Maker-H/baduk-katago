@@ -4,6 +4,7 @@ from sgfmill import sgf
 from sgfmill.boards import Board
 from sgfmill.common import opponent_of
 
+from life import LIFE, recognise_life
 from shapes import DEPTHS, matching_moves
 from tactics import group, read_capture
 
@@ -31,11 +32,23 @@ def inspect_record(data: bytes, mode: str, player: str) -> tuple[str, int, str]:
             by_topic = {}
             for name, answer in matching_moves(board, attacker, ko):
                 by_topic.setdefault(name, set()).add(answer)
+            visited = set()
+            for _, point in board.list_occupied_points():
+                if point in visited:
+                    continue
+                stones, liberties = group(board, point)
+                visited.update(stones)
+                found = recognise_life(board, point, stones, liberties, attacker, ko)
+                if found:
+                    name, answer = found
+                    if example and (move is None or move == answer):
+                        return name, 1, f"예시에서 {name} 급소를 확인했습니다."
+                    by_topic.setdefault(name, set()).add(answer)
             for name, answers in by_topic.items():
                 if example and (move is None or move in answers):
                     return (
                         name,
-                        DEPTHS[name][0],
+                        1 if name in LIFE else DEPTHS[name][0],
                         f"예시에서 {name} 모양을 찾아 같은 주제로 출제했습니다.",
                     )
                 if name.startswith("포석"):
@@ -83,7 +96,7 @@ def inspect_record(data: bytes, mode: str, player: str) -> tuple[str, int, str]:
     topic = max(missed, key=lambda t: (missed[t] / seen[t], missed[t]))
     return (
         topic,
-        5 if topic == "축" else DEPTHS[topic][0],
+        5 if topic == "축" else 1 if topic in LIFE else DEPTHS[topic][0],
         (
             f"내 돌의 {topic} 기회 {seen[topic]}회 중 {missed[topic]}회에 해당 전술을 선택하지 않았습니다. "
             "전판에서 손을 빼는 편이 좋았던 장면도 포함합니다."

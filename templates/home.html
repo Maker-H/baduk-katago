@@ -4,7 +4,8 @@
 <form method="post" action="/generate" enctype="multipart/form-data">
 <section><h2>출제 조건</h2><div class="fields">
 <label>기력<select name="rank">{% for n in ranks %}<option value="{{ n }}" {% if n==5 %}selected{% endif %}>{{ n }}급</option>{% endfor %}</select></label>
-<label>주제<select name="topic">{% for name in topics %}<option>{{ name }}</option>{% endfor %}</select></label>
+<label>주제<select name="topic">{% for name in topics %}<option {% if name=="축" %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label id="life-field" hidden>사활 목표<select name="life_goal"><option>살리기</option><option>잡기</option></select></label>
 <label>읽기 깊이<select name="depth">{% for n in depths %}<option value="{{ n }}" {% if n==5 %}selected{% endif %}>{{ n }}수 앞</option>{% endfor %}</select></label></div>
 <p>흑과 백의 착수를 한 수씩 셉니다. 축의 짝수 깊이에서는 마지막 백의 응수 뒤 흑이 잡습니다. 주제를 바꾸면 해당 문제에서 읽을 수 있는 깊이가 표시됩니다.</p>
 <details><summary>자연어로 조건 입력</summary><input type="text" name="prompt" maxlength="200" placeholder="5급 축 10수 앞"><p>입력한 기력, 주제, 깊이는 위 선택값에 우선합니다.</p></details>
@@ -20,7 +21,9 @@ const topic = document.querySelector('select[name=topic]');
 const depth = document.querySelector('select[name=depth]');
 const depths = {{ topic_depths | tojson }};
 function showDepths() {
-  const allowed = depths[topic.value];
+  const isLife = topic.value === "사활";
+  document.querySelector("#life-field").hidden = !isLife;
+  const allowed = isLife ? [1] : depths[topic.value];
   const previous = Number(depth.value);
   depth.replaceChildren(...allowed.map(n => new Option(n + '수 앞', n)));
   depth.value = allowed.includes(previous) ? previous : allowed[0];

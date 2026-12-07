@@ -11,16 +11,19 @@ from sgfmill.boards import Board
 from waitress import serve
 
 from engine import analyse
+from life import LIFE, generate_life, play, read_life
 from records import inspect_record
-from shapes import DEPTHS as TOPIC_DEPTHS
+from replay import build_frames, refutation
+from shapes import DEPTHS as SHAPE_DEPTHS
 from shapes import SHAPES, generate_shape
-from tactics import COLUMNS, Puzzle, generate, label, read_capture
+from tactics import COLUMNS, Puzzle, generate, group, label, read_capture
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
 DEPTHS = (1, 3, 5, 7, 10, 15, 20)
 RANKS = (10, 5, 1)
-TOPICS = tuple(TOPIC_DEPTHS)
+TOPIC_DEPTHS = {**SHAPE_DEPTHS, **{topic: (1,) for topic in LIFE}}
+TOPICS = ("사활", *SHAPE_DEPTHS)
 DATA = Path(__file__).resolve().parent / ".runtime"
 DATA.mkdir(exist_ok=True)
 DATABASE = DATA / "practice.sqlite3"
@@ -103,6 +106,9 @@ def conditions(form):
     rank = int(form["rank"])
     depth = int(form["depth"])
     topic = form["topic"]
+    life_goal = form.get("life_goal", "살리기")
+    if topic == "사활":
+        topic = f"사활 {life_goal}"
     prompt = form.get("prompt", "").strip()
     if prompt:
         grade = re.search(r"(\d+)\s*급", prompt)
@@ -120,6 +126,15 @@ def conditions(form):
             for name in TOPICS
             if name in prompt or any(word in prompt for word in keywords.get(name, ()))
         ]
+        if "사활" in prompt:
+            goal = (
+                "잡기"
+                if any(word in prompt for word in ("잡기", "잡는", "죽이", "죽는"))
+                else "살리기"
+                if "살" in prompt
+                else life_goal
+            )
+            matches = [f"사활 {goal}"]
         subjects = [
             name
             for name in matches
@@ -134,7 +149,7 @@ def conditions(form):
         topic = subjects[0] if subjects else topic
         if subjects and not horizon and depth not in TOPIC_DEPTHS[topic]:
             depth = TOPIC_DEPTHS[topic][0]
-    if rank not in RANKS or topic not in TOPICS or depth not in DEPTHS:
+    if rank not in RANKS or topic not in TOPIC_DEPTHS or depth not in DEPTHS:
         raise ValueError("선택 목록에 있는 기력, 주제, 읽기 깊이를 사용해 주세요.")
     return rank, topic, depth
 
@@ -158,9 +173,16 @@ def create():
                 raise ValueError("SGF 본선과 초기 배치를 읽을 수 없습니다.") from exc
             if len(TOPIC_DEPTHS[topic]) == 1:
                 depth = TOPIC_DEPTHS[topic][0]
-            elif mode == "example":
-                depth = min(DEPTHS[1:], key=lambda n: abs(n - example_depth))
-        puzzle = (generate_shape if topic in SHAPES else generate)(rank, topic, depth)
+            elif mode == "example" or depth not in TOPIC_DEPTHS[topic]:
+                depth = min(TOPIC_DEPTHS[topic], key=lambda n: abs(n - example_depth))
+        factory = (
+            generate_life
+            if topic in LIFE
+            else generate_shape
+            if topic in SHAPES
+            else generate
+        )
+        puzzle = factory(rank, topic, depth)
     except ValueError as exc:
         return home(str(exc) or "입력한 기보 또는 조건을 확인해 주세요.", 400)
     payload = {
@@ -219,9 +241,11 @@ def practice(key):
         [],
     )
     target = tuple(data["target"])
-    line = [tuple(p) for p in data["line"]]
+    line = [tuple(p) if p is not None else None for p in data["line"]]
     explanation = ""
     reveal = False
+    frames = []
+    failure = ""
     engine_note = row["engine"]
     if request.method == "POST":
         if request.form.get("action") == "engine":
@@ -240,12 +264,36 @@ def practice(key):
                 point = tuple(map(int, request.form["move"].split(",")))
                 if point not in board.board_points or point in stones:
                     abort(400)
-                if data["topic"] in SHAPES:
+                if play(board, point, "b") is None:
+                    return render_template("illegal.html", key=key), 400
+                if data["topic"] in LIFE:
+                    inside = group(board, target)[1]
+                    after, ko = play(board, point, "b")
+                    reading = read_life(after, target, inside, "w", ko)
+                    correct = reading.outcome == (
+                        "두 눈" if data["topic"] == LIFE[0] else "잡힘"
+                    )
+                    if reading.outcome == "미확정":
+                        abort(422)
+                    moves = [point, *reading.moves]
+                    if correct:
+                        line = moves
+                    else:
+                        failure = (
+                            "백이 안쪽 급소를 차지해 흑의 두 눈을 막고 목표 흑돌을 잡습니다."
+                            if data["topic"] == LIFE[0]
+                            else "백이 급소에 이어 독립된 두 눈을 확보합니다. 흑은 백을 잡을 수 없습니다."
+                        )
+                        frames = build_frames(board, moves)
+                elif data["topic"] in SHAPES:
                     correct = point == line[0]
                 else:
                     correct, line = grade_capture(board, target, line, point)
             except (ValueError, KeyError):
                 abort(400)
+            if not correct and not frames:
+                moves, failure = refutation(board, target, line, point, data["topic"])
+                frames = build_frames(board, moves)
             reveal = correct
             explanation = (
                 "정답입니다."
@@ -259,8 +307,13 @@ def practice(key):
                 (int(correct), due.isoformat(), key),
             )
         db.commit()
+    if reveal:
+        frames = build_frames(board, line)
     return render_template(
         "puzzle.html",
+        frames=frames,
+        failure=failure,
+        life=data["topic"] in LIFE,
         data=data,
         shape=SHAPES.get(data["topic"]),
         target=target,
