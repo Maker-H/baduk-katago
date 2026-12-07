@@ -6,13 +6,25 @@
 <label>기력<select name="rank">{% for n in ranks %}<option value="{{ n }}" {% if n==5 %}selected{% endif %}>{{ n }}급</option>{% endfor %}</select></label>
 <label>주제<select name="topic">{% for name in topics %}<option>{{ name }}</option>{% endfor %}</select></label>
 <label>읽기 깊이<select name="depth">{% for n in depths %}<option value="{{ n }}" {% if n==5 %}selected{% endif %}>{{ n }}수 앞</option>{% endfor %}</select></label></div>
-<p>흑과 백의 착수를 한 수씩 셉니다. 짝수 깊이에서는 마지막 백의 응수 뒤 흑이 잡습니다. 바로 잡는 단수 문제는 1수를 선택하세요.</p>
+<p>흑과 백의 착수를 한 수씩 셉니다. 축의 짝수 깊이에서는 마지막 백의 응수 뒤 흑이 잡습니다. 주제를 바꾸면 해당 문제에서 읽을 수 있는 깊이가 표시됩니다.</p>
 <details><summary>자연어로 조건 입력</summary><input type="text" name="prompt" maxlength="200" placeholder="5급 축 10수 앞"><p>입력한 기력, 주제, 깊이는 위 선택값에 우선합니다.</p></details>
 <button name="mode" value="select">문제 만들기</button></section>
 <section><h2>내 기보와 예시 문제</h2><div class="fields"><label>SGF 파일<input type="file" name="sgf" accept=".sgf"></label>
 <label>내 돌 색<select name="player"><option value="b">흑</option><option value="w">백</option></select></label></div>
-<p>기보에서는 놓친 포획 기회를 찾습니다. 예시에서는 본선에 처음 나타나는 포획 전술로 새 문제를 만듭니다.</p>
+<p>기보에서는 놓친 국소 전술 기회를 찾습니다. 예시에서는 본선에 처음 나타나는 전술로 새 문제를 만듭니다.</p>
 <button name="mode" value="record">기보에서 약점 찾기</button> <button name="mode" value="example">예시로 문제 만들기</button></section></form>
 <section><h2>내 복습</h2>{% for row in history %}<p>{{ row.topic }} 문제 {{ row.total }}개 중 첫 수 오답 {{ row.misses }}개</p>{% else %}<p>문제를 풀면 주제별 첫 수 성적이 쌓입니다.</p>{% endfor %}
 {% if due %}<a href="/p/{{ due.id }}">오늘 복습할 문제 열기 →</a>{% endif %}
-{% if history %}<form action="/generate" method="post"><input type="hidden" name="rank" value="5"><input type="hidden" name="topic" value="{{ history[0].topic }}"><input type="hidden" name="depth" value="{{ 1 if history[0].topic=='단수' else 5 }}"><button>오답률이 높은 주제로 연습</button></form>{% endif %}</section>{% endblock %}
+{% if history %}<form action="/generate" method="post"><input type="hidden" name="rank" value="5"><input type="hidden" name="topic" value="{{ history[0].topic }}"><input type="hidden" name="depth" value="{{ 5 if history[0].topic=='축' else topic_depths[history[0].topic][0] }}"><button>오답률이 높은 주제로 연습</button></form>{% endif %}</section><script>
+const topic = document.querySelector('select[name=topic]');
+const depth = document.querySelector('select[name=depth]');
+const depths = {{ topic_depths | tojson }};
+function showDepths() {
+  const allowed = depths[topic.value];
+  const previous = Number(depth.value);
+  depth.replaceChildren(...allowed.map(n => new Option(n + '수 앞', n)));
+  depth.value = allowed.includes(previous) ? previous : allowed[0];
+}
+topic.addEventListener('change', showDepths);
+showDepths();
+</script>{% endblock %}

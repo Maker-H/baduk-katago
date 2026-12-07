@@ -4,6 +4,7 @@ from sgfmill import sgf
 from sgfmill.boards import Board
 from sgfmill.common import opponent_of
 
+from shapes import DEPTHS, matching_moves
 from tactics import group, read_capture
 
 
@@ -27,6 +28,21 @@ def inspect_record(data: bytes, mode: str, player: str) -> tuple[str, int, str]:
         example = mode == "example"
         if example or colour == player:
             attacker = colour or (node.get("PL") if node.has_property("PL") else player)
+            by_topic = {}
+            for name, answer in matching_moves(board, attacker, ko):
+                by_topic.setdefault(name, set()).add(answer)
+            for name, answers in by_topic.items():
+                if example and (move is None or move in answers):
+                    return (
+                        name,
+                        DEPTHS[name][0],
+                        f"예시에서 {name} 모양을 찾아 같은 주제로 출제했습니다.",
+                    )
+                if name.startswith("포석"):
+                    continue
+                seen[name] += 1
+                if move not in answers:
+                    missed[name] += 1
             groups = set()
             for point in board.board_points:
                 if point in groups or board.get(*point) != opponent_of(attacker):
@@ -63,13 +79,13 @@ def inspect_record(data: bytes, mode: str, player: str) -> tuple[str, int, str]:
                 raise ValueError("패 규칙에 맞지 않는 기보입니다.")
             ko = board.play(*move, colour) if move is not None else None
     if not missed:
-        raise ValueError("이 기보에서 연습할 단수나 축 기회를 찾지 못했습니다.")
+        raise ValueError("이 기보에서 지원하는 주제의 연습 기회를 찾지 못했습니다.")
     topic = max(missed, key=lambda t: (missed[t] / seen[t], missed[t]))
     return (
         topic,
-        1 if topic == "단수" else 5,
+        5 if topic == "축" else DEPTHS[topic][0],
         (
-            f"내 돌의 {topic} 기회 {seen[topic]}회 중 {missed[topic]}회에 잡는 수를 선택하지 않았습니다. "
+            f"내 돌의 {topic} 기회 {seen[topic]}회 중 {missed[topic]}회에 해당 전술을 선택하지 않았습니다. "
             "전판에서 손을 빼는 편이 좋았던 장면도 포함합니다."
         ),
     )

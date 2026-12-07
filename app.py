@@ -12,13 +12,15 @@ from waitress import serve
 
 from engine import analyse
 from records import inspect_record
+from shapes import DEPTHS as TOPIC_DEPTHS
+from shapes import SHAPES, generate_shape
 from tactics import COLUMNS, Puzzle, generate, label, read_capture
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
 DEPTHS = (1, 3, 5, 7, 10, 15, 20)
 RANKS = (10, 5, 1)
-TOPICS = ("축", "단수")
+TOPICS = tuple(TOPIC_DEPTHS)
 DATA = Path(__file__).resolve().parent / ".runtime"
 DATA.mkdir(exist_ok=True)
 DATABASE = DATA / "practice.sqlite3"
@@ -85,6 +87,7 @@ def home(error="", status=200):
         ranks=RANKS,
         depths=DEPTHS,
         topics=TOPICS,
+        topic_depths=TOPIC_DEPTHS,
         history=history,
         due=due,
         error=error,
@@ -104,7 +107,24 @@ def conditions(form):
     if prompt:
         grade = re.search(r"(\d+)\s*급", prompt)
         horizon = re.search(r"(\d+)\s*수", prompt)
-        subjects = [name for name in TOPICS if name in prompt]
+        keywords = {
+            "포석 날일자 굳힘": ("포석", "날일자", "굳힘"),
+            "끝내기 일선 젖힘": ("끝내기", "일선 젖힘"),
+            "두 눈 만들기": ("두 눈", "살리기"),
+            "눈 없애기": ("눈 없애기", "급소 치중"),
+            "환격": ("환격", "되떨이"),
+            "단수 피하기": ("단수 피하기", "단수 탈출"),
+        }
+        matches = [
+            name
+            for name in TOPICS
+            if name in prompt or any(word in prompt for word in keywords.get(name, ()))
+        ]
+        subjects = [
+            name
+            for name in matches
+            if not any(name != other and name in other for other in matches)
+        ]
         if not (grade or horizon or subjects) or len(subjects) > 1:
             raise ValueError(
                 "요청에서 한 가지 주제, 기력 또는 읽기 깊이를 지정해 주세요."
@@ -112,6 +132,8 @@ def conditions(form):
         rank = int(grade[1]) if grade else rank
         depth = int(horizon[1]) if horizon else depth
         topic = subjects[0] if subjects else topic
+        if subjects and not horizon and depth not in TOPIC_DEPTHS[topic]:
+            depth = TOPIC_DEPTHS[topic][0]
     if rank not in RANKS or topic not in TOPICS or depth not in DEPTHS:
         raise ValueError("선택 목록에 있는 기력, 주제, 읽기 깊이를 사용해 주세요.")
     return rank, topic, depth
@@ -134,11 +156,11 @@ def create():
                 topic, example_depth, note = inspect_record(upload.read(), mode, player)
             except (IndexError, TypeError, KeyError, RecursionError) as exc:
                 raise ValueError("SGF 본선과 초기 배치를 읽을 수 없습니다.") from exc
-            if topic == "단수":
-                depth = 1
+            if len(TOPIC_DEPTHS[topic]) == 1:
+                depth = TOPIC_DEPTHS[topic][0]
             elif mode == "example":
                 depth = min(DEPTHS[1:], key=lambda n: abs(n - example_depth))
-        puzzle = generate(rank, topic, depth)
+        puzzle = (generate_shape if topic in SHAPES else generate)(rank, topic, depth)
     except ValueError as exc:
         return home(str(exc) or "입력한 기보 또는 조건을 확인해 주세요.", 400)
     payload = {
@@ -164,6 +186,20 @@ def create():
     )
     db.commit()
     return redirect(url_for("practice", key=key), code=303)
+
+
+def grade_capture(board, target, line, point):
+    trial = board.copy()
+    ko = trial.play(*point, "b")
+    result = (
+        read_capture(trial, target, len(line) - 1, False, ko)
+        if trial.get(*point)
+        else None
+    )
+    correct = result is not None
+    if correct:
+        line = [point, *result]
+    return correct, line
 
 
 @app.route("/p/<key>", methods=["GET", "POST"])
@@ -204,23 +240,17 @@ def practice(key):
                 point = tuple(map(int, request.form["move"].split(",")))
                 if point not in board.board_points or point in stones:
                     abort(400)
-                trial = board.copy()
-                ko = trial.play(*point, "b")
-                result = (
-                    read_capture(trial, target, len(line) - 1, False, ko)
-                    if trial.get(*point)
-                    else None
-                )
-                correct = result is not None
-                if correct:
-                    line = [point, *result]
+                if data["topic"] in SHAPES:
+                    correct = point == line[0]
+                else:
+                    correct, line = grade_capture(board, target, line, point)
             except (ValueError, KeyError):
                 abort(400)
             reveal = correct
             explanation = (
                 "정답입니다."
                 if correct
-                else f"{label(point)}에서는 목표한 수 안에 연속 단수로 잡을 수 없습니다. 다시 두어 보세요."
+                else f"{label(point)}은 이 문제의 목표를 달성하는 첫 수가 아닙니다. 다시 두어 보세요."
             )
             due = date.today() + timedelta(days=3 if correct else 1)
             db.execute(
@@ -232,6 +262,7 @@ def practice(key):
     return render_template(
         "puzzle.html",
         data=data,
+        shape=SHAPES.get(data["topic"]),
         target=target,
         stones=stones,
         columns=COLUMNS,
