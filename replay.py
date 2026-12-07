@@ -2,7 +2,7 @@ from sgfmill.common import opponent_of
 
 from life import play
 from shapes import SHAPES
-from tactics import group, label, neighbours, read_capture
+from tactics import group, neighbours, read_capture
 
 
 def build_frames(board, moves):
@@ -19,7 +19,9 @@ def build_frames(board, moves):
                 previous + int(move is not None) - len(board.list_occupied_points())
             )
             name = "흑" if colour == "b" else "백"
-            caption = f"{len(frames)}수 {name} {label(move) if move is not None else '손빼기'}"
+            caption = (
+                f"{len(frames)}수 {name} {'착수' if move is not None else '손빼기'}"
+            )
             if removed:
                 caption += f", {removed}점 따냄"
             colour = opponent_of(colour)
@@ -40,32 +42,53 @@ def refutation(board, target, line, point, topic):
             moves.append(vital)
             return (
                 moves,
-                f"이 수를 두면 백이 {label(vital)}을 먼저 차지할 수 있습니다. {SHAPES[topic].task}",
+                "흑이 급소를 비워 두어 백이 먼저 차지했습니다.",
             )
         return (
             moves,
-            f"흑이 {label(line[0])}에 먼저 두어야 다음 원리가 성립합니다. {SHAPES[topic].reason}",
+            f"이 첫 수로는 문제의 목표를 이루지 못합니다. {SHAPES[topic].reason}",
         )
-    stones, liberties = group(after, target)
-    candidates = set(liberties)
-    for stone in stones:
-        for adjacent in neighbours(after, stone):
-            if after.get(*adjacent) == "b":
-                _, black_liberties = group(after, adjacent)
-                if len(black_liberties) == 1:
-                    candidates.update(black_liberties)
-    escapes = []
-    for reply in sorted(candidates):
-        position = play(after, reply, "w", ko)
-        if not position:
-            continue
-        next_board, next_ko = position
-        if read_capture(next_board, target, max(0, len(line) - 2), ko=next_ko) is None:
-            escapes.append((len(group(next_board, target)[1]), reply))
-    if escapes:
-        count, reply = max(escapes)
-        return (
-            [point, reply],
-            f"백이 {label(reply)}에 응수하면 목표 돌의 활로가 {count}개입니다. 남은 수 안에 연속 단수로 잡을 수 없습니다.",
+    turn = "w"
+    while len(moves) < len(line) or len(moves) == 1:
+        stones, liberties = group(after, target)
+        if turn == "b" and len(liberties) > 2:
+            break
+        candidates = set(liberties)
+        if turn == "w":
+            for stone in stones:
+                for adjacent in neighbours(after, stone):
+                    if after.get(*adjacent) == "b":
+                        _, black_liberties = group(after, adjacent)
+                        if len(black_liberties) == 1:
+                            candidates.update(black_liberties)
+        choices = []
+        for reply in sorted(candidates):
+            position = play(after, reply, turn, ko)
+            if not position:
+                continue
+            trial, next_ko = position
+            if trial.get(*target) is None:
+                continue
+            count = len(group(trial, target)[1])
+            if (
+                turn == "w"
+                and read_capture(
+                    trial, target, max(0, len(line) - len(moves) - 1), ko=next_ko
+                )
+                is not None
+            ):
+                continue
+            choices.append((count, reply, trial, next_ko))
+        if not choices:
+            break
+        _, reply, after, ko = (max if turn == "w" else min)(
+            choices, key=lambda choice: choice[0]
         )
-    return moves, "흑의 첫 수로는 정해진 수 안에 포획을 강제할 수 없습니다."
+        moves.append(reply)
+        turn = opponent_of(turn)
+    count = len(group(after, target)[1])
+    return moves, (
+        f"백 무리의 활로가 {count}개로 늘어 축을 벗어났습니다."
+        if count > 2
+        else f"백 무리에 활로가 {count}개 남아 정해진 수 안에 잡히지 않았습니다."
+    )

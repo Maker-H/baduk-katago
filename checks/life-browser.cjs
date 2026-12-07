@@ -23,7 +23,7 @@ function group(board, target) {
   return {stones,free};
 }
 async function inspectOutcome(page, target, lives, screenshot) {
-  while (await page.locator('#next').isEnabled()) await page.locator('#next').click();
+  await page.waitForFunction(() => document.querySelector('#next')?.disabled);
   const final = await diagram(page);
   if (lives) {
     assert.notEqual(final.get(target), '.');
@@ -65,7 +65,7 @@ async function run() {
         await page.goto(url);
         await page.locator('button[value="'+p+'"]').click();
         const correct = p===centre;
-        assert.match(await page.locator('p[role=status]').innerText(), correct ? /정답입니다/ : /목표를 달성하는 첫 수가 아닙니다/);
+        assert.match(await page.locator('p[role=status]').innerText(), correct ? /정답입니다/ : /오답입니다/);
         assert.equal(await page.locator('#replay h2').textContent(),correct?'풀이 재생':'오답 수순');
         await inspectOutcome(page,target,correct===(goal==='살리기'),p===outside ? '.runtime/life-'+goal+'-replay.png' : null);
         assert.deepEqual(await diagram(page),initial);

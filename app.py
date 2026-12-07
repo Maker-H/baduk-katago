@@ -295,11 +295,7 @@ def practice(key):
                 moves, failure = refutation(board, target, line, point, data["topic"])
                 frames = build_frames(board, moves)
             reveal = correct
-            explanation = (
-                "정답입니다."
-                if correct
-                else f"{label(point)}은 이 문제의 목표를 달성하는 첫 수가 아닙니다. 다시 두어 보세요."
-            )
+            explanation = "정답입니다." if correct else "오답입니다."
             due = date.today() + timedelta(days=3 if correct else 1)
             db.execute(
                 """UPDATE puzzles SET first_correct=COALESCE(first_correct,?), due=?
@@ -309,8 +305,23 @@ def practice(key):
         db.commit()
     if reveal:
         frames = build_frames(board, line)
+    analysis_frames = []
+    if reveal and engine_note:
+        _, separator, variation = engine_note.partition(" / 예상 진행 ")
+        if separator:
+            try:
+                moves = [
+                    None
+                    if move.lower() == "pass"
+                    else (int(move[1:]) - 1, COLUMNS.index(move[0]))
+                    for move in variation.split(" → ")
+                ]
+                analysis_frames = build_frames(board, moves)
+            except (ValueError, IndexError):
+                app.logger.warning("Invalid cached KataGo variation")
     return render_template(
         "puzzle.html",
+        analysis_frames=analysis_frames,
         frames=frames,
         failure=failure,
         life=data["topic"] in LIFE,
